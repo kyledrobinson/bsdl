@@ -4,7 +4,7 @@
    - Search + Sort + Pagination
    - Match details tabs (Home | Away | Venue) + auto-highlight current week
    - Date badge beside "Team Standings" (today/next)
-   - Upcoming Matches (Date | Time | Home | Away | Venue) — first 12 fall dates only
+   - Upcoming Matches (Date | Time | Home | Away | Venue) — auto-shows the current season half (winter weeks when in 2026)
    
    [2025-09-14] Update:
    - Auto-build the Player <thead> from PLAYER_COLS (shows all columns)
@@ -41,8 +41,11 @@ const ROUND2_WINTER_26 = [
 ];
 // Full 25/26 season (standings badge + HA/V schedule tabs)
 const SEASON_25_26 = [...ROUND1_FALL_25, ...ROUND2_WINTER_26];
-// Upcoming Matches: ONLY first 12 dates (Sep 9 → Dec 2)
-const UPCOMING_SCHEDULE = [...ROUND1_FALL_25, '2025-12-02'];
+
+// Upcoming Matches: Winter stretch (Weeks 14–22 = Jan–Mar)
+const FIRST_WINTER_WEEK = 14;
+let UPCOMING_START_WEEK = FIRST_WINTER_WEEK;
+let UPCOMING_SCHEDULE = [];
 
 // =====================================================
 // Utilities
@@ -69,6 +72,13 @@ function nextMatchIndex(schedule) {
   return -1;
 }
 
+// index of "today week" (or -1 if after last date)
+function nextWeekIndex(schedule){
+  const t = todayISO();
+  for (let i = 0; i < schedule.length; i++) if (schedule[i] >= t) return i;
+  return -1;
+}
+
 // same, but clamps to last visible week (for Upcoming view)
 function nextWeekIndexFor(schedule){
   const t = todayISO();
@@ -78,6 +88,14 @@ function nextWeekIndexFor(schedule){
 
 function ensureTabInView(btn) {
   if (btn && btn.scrollIntoView) btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+}
+
+// Decide which half of the season to show in the Upcoming view based on today
+function setUpcomingFromToday(){
+  const idx = nextWeekIndex(SEASON_25_26);
+  const todayWeek = idx >= 0 ? idx + 1 : SEASON_25_26.length;
+  UPCOMING_START_WEEK = Math.max(FIRST_WINTER_WEEK, todayWeek);
+  UPCOMING_SCHEDULE = SEASON_25_26.slice(UPCOMING_START_WEEK - 1);
 }
 
 // Manual hook if you ever set the badge explicitly
@@ -548,6 +566,16 @@ function withVenue(matches){
   }));
 }
 
+/** Reverse home/away and attach the new home venue. */
+function reverseWeek(matches){
+  if (!Array.isArray(matches)) return [];
+  return withVenue(matches.map(m => ({
+    home: m.away,
+    away: m.home,
+    venue: ''
+  })));
+}
+
 /**
  * Utility: Convert a raw triple-line list (Home, Away, Venue, Home, Away, Venue, ...)
  * into an explicit week array: [{home, away, venue}, ...].
@@ -699,15 +727,46 @@ const week12 = [
   { home:'Dart Attack',     away:'Redeeming Ronin', venue:'Owls Unit #306'   },
 ];
 
+// Week 13 — Tue 2025-12-09 (reverse of Week 2)
+const week13 = reverseWeek(week2);
+
+// Week 14 — Tue 2026-01-06 (reverse of Week 3)
+const week14 = reverseWeek(week3);
+
+// Week 15 — Tue 2026-01-13 (reverse of Week 4)
+const week15 = reverseWeek(week4);
+
+// Week 16 — Tue 2026-01-20 (reverse of Week 5)
+const week16 = reverseWeek(week5);
+
+// Week 17 — Tue 2026-01-27 (reverse of Week 6)
+const week17 = reverseWeek(week6);
+
+// Week 18 — Tue 2026-02-03 (reverse of Week 7)
+const week18 = reverseWeek(week7);
+
+// Week 19 — Tue 2026-02-10 (reverse of Week 8)
+const week19 = reverseWeek(week8);
+
+// Week 20 — Tue 2026-02-17 (reverse of Week 9)
+const week20 = reverseWeek(week9);
+
+// Week 21 — Tue 2026-02-24 (reverse of Week 10)
+const week21 = reverseWeek(week10);
+
+// Week 22 — Tue 2026-03-03 (reverse of Week 11)
+const week22 = reverseWeek(week11);
+
 
 /** Expose to both the HA/V schedule and the Upcoming table. */
 window.matchDetails = {
   week1, week2, week3, week4, week5, week6,
-  week7, week8, week9, week10, week11, week12
+  week7, week8, week9, week10, week11, week12,
+  week13, week14, week15, week16, week17, week18, week19, week20, week21, week22
 };
 
 // =====================================================
-// Upcoming Matches (Date | Time | Home | Away | Venue) — first 12 fall dates only
+// Upcoming Matches (Date | Time | Home | Away | Venue) — Winter stretch (Weeks 14–22)
 // Requires in HTML:
 //   #upcomingWeekTabs  (tab container)
 //   #upcomingBody      (tbody)
@@ -718,16 +777,16 @@ const UP_TABS_ID  = 'upcomingWeekTabs';
 const UP_TBODY_ID = 'upcomingBody';
 const UP_BADGE_ID = 'upcomingDateBadge';
 
-/** Inject responsive styles for the Upcoming Week tabs (12 on one line) */
+/** Inject responsive styles for the Upcoming Week tabs */
 function _injectUpcomingTabsCSS() {
   if (document.getElementById('upcoming-tabs-css')) return;
   const style = document.createElement('style');
   style.id = 'upcoming-tabs-css';
   style.textContent = `
-    /* Tabs: 12 columns, one line, no scroll */
+    /* Tabs: dynamic columns, one line, no scroll */
     #upcomingWeekTabs {
       display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-columns: repeat(var(--upcoming-week-count, 12), minmax(0, 1fr));
       gap: 8px;
       align-items: stretch;
     }
@@ -780,9 +839,11 @@ function buildUpcomingTabs() {
   tabs.setAttribute('role','tablist');
   tabs.setAttribute('aria-label','Season Weeks');
   tabs.innerHTML = '';
+  tabs.style.setProperty('--upcoming-week-count', UPCOMING_SCHEDULE.length);
 
   UPCOMING_SCHEDULE.forEach((iso, i) => {
-    const wk = `week${i + 1}`;
+    const weekNumber = UPCOMING_START_WEEK + i;
+    const wk = `week${weekNumber}`;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'week-tab';
@@ -792,9 +853,9 @@ function buildUpcomingTabs() {
 
     // Three label lengths: CSS shows the right one per screen width
     btn.innerHTML = `
-      <span class="label-full">Week ${i + 1}</span>
-      <span class="label-short" aria-hidden="true">W${i + 1}</span>
-      <span class="label-tiny"  aria-hidden="true">${i + 1}</span>
+      <span class="label-full">Week ${weekNumber}</span>
+      <span class="label-short" aria-hidden="true">W${weekNumber}</span>
+      <span class="label-tiny"  aria-hidden="true">${weekNumber}</span>
     `;
 
     btn.addEventListener('click', () => selectUpcomingWeek(i));
@@ -822,7 +883,8 @@ function renderUpcomingWeek(i) {
     badge.title = (iso === todayISO()) ? 'Match Day' : 'Week Date';
   }
 
-  const weekKey = `week${i + 1}`;
+  const weekNumber = UPCOMING_START_WEEK + i;
+  const weekKey = `week${weekNumber}`;
   const list = (window.matchDetails && window.matchDetails[weekKey]) || [];
 
   const rows = list.map(m => {
@@ -848,7 +910,8 @@ function selectUpcomingWeek(i) {
       b.classList.remove('selected', 'active');
       b.setAttribute('aria-selected', 'false');
     });
-    const current = tabs.querySelector(`button[data-week="week${i + 1}"]`);
+    const weekNumber = UPCOMING_START_WEEK + i;
+    const current = tabs.querySelector(`button[data-week="week${weekNumber}"]`);
     if (current) {
       current.classList.add('active');
       current.setAttribute('aria-selected', 'true');
@@ -862,6 +925,7 @@ function selectUpcomingWeek(i) {
 // Only runs if the Upcoming section exists on the page
 function initUpcomingMatches() {
   if (!document.getElementById(UP_TABS_ID)) return;
+  setUpcomingFromToday();
   buildUpcomingTabs();
   // On Tuesday (match day) show that week; after midnight it advances automatically
   const idx = nextWeekIndexFor(UPCOMING_SCHEDULE);
